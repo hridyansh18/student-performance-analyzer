@@ -1,114 +1,217 @@
-import csv
+from db_connection import connect_database
 
-# Tracking variables
-higher_percentage = 0
-topper = ""
 
-pass_count = 0
-fail_count = 0
-total_student = 0
 
-total_python = 0
-total_dbms = 0
-total_maths = 0
+def _prompt_int(prompt, allow_blank=False, default=None):
+    while True:
+        raw = input(prompt).strip()
+        if allow_blank and raw == "":
+            return default
+        try:
+            return int(raw)
+        except ValueError:
+            print("Please enter a valid whole number.")
 
-higher_python = 0
-python_topper = ""
 
-higher_dbms = 0
-dbms_topper = ""
+def _prompt_float(prompt, allow_blank=False, default=None):
+    while True:
+        raw = input(prompt).strip()
+        if allow_blank and raw == "":
+            return default
+        try:
+            return float(raw)
+        except ValueError:
+            print("Please enter a valid number.")
 
-higher_maths = 0
-maths_topper = ""
 
-# Reading data from CSV
-with open("student.csv", "r") as file:
-    reader = csv.DictReader(file)
-    print("=== Student Performance Analyzer ===")
+def _print_student(student, detailed=True):
+    student_id, name, email, age, course, marks = student
+    print(f"ID: {student_id} | Name: {name} | Course: {course} | Marks: {marks}")
+    if detailed:
+        print(f"Email: {email} | Age: {age}")
 
-    for row in reader:
-        name = row["Name"]
-        python = int(row["Python"])
-        dbms = int(row["DBMS"])
-        maths = int(row["Maths"])
 
-        total_marks = python + dbms + maths
-        percentage = (total_marks / 300) * 100
-        print(f"{name} - Percentage : {percentage:.2f}%")
+def add_student():
+    name = input("Enter Student Name: ").strip()
+    email = input("Enter Email: ").strip()
+    age = _prompt_int("Enter Age: ")
+    course = input("Enter Course: ").strip()
+    marks = _prompt_float("Enter Marks: ")
 
-        # Grade calculation
-        if percentage >= 90:
-            print("Grade : A+")
-        elif percentage >= 80:
-            print("Grade : A")
-        elif percentage >= 70:
-            print("Grade : B")
-        elif percentage >= 60:
-            print("Grade : C")
-        elif percentage >= 40:
-            print("Grade : D")
+    query = """
+    INSERT INTO students (name, email, age, course, marks)
+    VALUES (%s, %s, %s, %s, %s)
+    """
+    values = (name, email, age, course, marks)
+
+    connection = connect_database()
+    if not connection:
+        print("Failed to connect to the database.")
+        return
+
+    cursor = connection.cursor()
+    try:
+        cursor.execute(query, values)
+        connection.commit()
+        print("Student Added Successfully!")
+    finally:
+        cursor.close()
+        connection.close()
+
+
+def view_students():
+    connection = connect_database()
+    if not connection:
+        print("Failed to connect to the database.")
+        return
+
+    cursor = connection.cursor()
+    try:
+        cursor.execute("SELECT * FROM students")
+        students = cursor.fetchall()
+        print("\n=== Student Records ===")
+        if not students:
+            print("No student records found.")
+            return
+        for student in students:
+            _print_student(student, detailed=False)
+    finally:
+        cursor.close()
+        connection.close()
+
+
+def search_student():
+    student_id = _prompt_int("Enter Student ID to search: ")
+
+    connection = connect_database()
+    if not connection:
+        print("Failed to connect to the database.")
+        return
+
+    cursor = connection.cursor()
+    try:
+        cursor.execute("SELECT * FROM students WHERE student_id = %s", (student_id,))
+        student = cursor.fetchone()
+        if student:
+            print("\n=== Student Details ===")
+            _print_student(student, detailed=True)
         else:
-            print("Grade : Fail")
+            print("Student not found.")
+    finally:
+        cursor.close()
+        connection.close()
 
-        # Overall Topper update
-        if percentage > higher_percentage:
-            higher_percentage = percentage
-            topper = name
 
-        # Totals & Pass/Fail count
-        total_student += 1
-        total_python += python
-        total_dbms += dbms
-        total_maths += maths
+def update_student():
+    student_id = _prompt_int("Enter Student ID to update: ")
 
-        if percentage >= 40:
-            pass_count += 1
+    connection = connect_database()
+    if not connection:
+        print("Failed to connect to the database.")
+        return
+
+    cursor = connection.cursor()
+    try:
+        cursor.execute("SELECT * FROM students WHERE student_id = %s", (student_id,))
+        student = cursor.fetchone()
+        if not student:
+            print("Student not found.")
+            return
+
+        print("\n=== Current Student Details ===")
+        _print_student(student, detailed=True)
+
+        name_input = input("Enter New Name (leave blank to keep current): ").strip()
+        email_input = input("Enter New Email (leave blank to keep current): ").strip()
+        age = _prompt_int("Enter New Age (leave blank to keep current): ", allow_blank=True, default=student[3])
+        course_input = input("Enter New Course (leave blank to keep current): ").strip()
+        marks = _prompt_float("Enter New Marks (leave blank to keep current): ", allow_blank=True, default=student[5])
+
+        name = name_input or student[1]
+        email = email_input or student[2]
+        course = course_input or student[4]
+
+        update_query = """
+        UPDATE students
+        SET name = %s, email = %s, age = %s, course = %s, marks = %s
+        WHERE student_id = %s
+        """
+        cursor.execute(update_query, (name, email, age, course, marks, student_id))
+        connection.commit()
+        print("Student Updated Successfully!")
+    finally:
+        cursor.close()
+        connection.close()
+
+
+def delete_student():
+    student_id = _prompt_int("Enter Student ID to delete: ")
+
+    connection = connect_database()
+    if not connection:
+        print("Failed to connect to the database.")
+        return
+
+    cursor = connection.cursor()
+    try:
+        cursor.execute("SELECT * FROM students WHERE student_id = %s", (student_id,))
+        student = cursor.fetchone()
+        if not student:
+            print("Student not found.")
+            return
+
+        while True:
+            confirm = input(f"Are you sure you want to delete student {student[1]}? (y/n): ").strip().lower()
+            if confirm == "y":
+                cursor.execute("DELETE FROM students WHERE student_id = %s", (student_id,))
+                connection.commit()
+                print("Student Deleted Successfully!")
+                break
+            if confirm == "n":
+                print("Deletion Cancelled.")
+                break
+            print("Invalid Choice. Please enter 'y' or 'n'.")
+    finally:
+        cursor.close()
+        connection.close()
+
+
+def display_menu():
+    print("\n=== Student Management System ===")
+    print("1. Add Student")
+    print("2. View All Students")
+    print("3. Search Student by ID")
+    print("4. Update Student")
+    print("5. Delete Student")
+    print("6. Exit")
+
+
+def main():
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    actions = {
+        "1": add_student,
+        "2": view_students,
+        "3": search_student,
+        "4": update_student,
+        "5": delete_student,
+    }
+
+    while True:
+        display_menu()
+        choice = input("Enter your choice (1-6): ").strip()
+
+        if choice == "6":
+            print("Exiting Student Management System. Goodbye!")
+            break
+
+        action = actions.get(choice)
+        if action:
+            action()
         else:
-            fail_count += 1
+            print("Invalid choice. Please enter a number from 1 to 6.")
 
-        # Subject-wise Topper update
-        if python > higher_python:
-            higher_python = python
-            python_topper = name
 
-        if dbms > higher_dbms:
-            higher_dbms = dbms
-            dbms_topper = name
-
-        if maths > higher_maths:
-            higher_maths = maths
-            maths_topper = name
-
-# Final Report Generation
-if total_student > 0:
-    total_rate = (pass_count / total_student) * 100
-    python_rate = total_python / total_student
-    dbms_rate = total_dbms / total_student
-    maths_rate = total_maths / total_student
-
-    # Class Topper Section
-    print("\n=== Class Topper ===")
-    print(f"Topper : {topper}")
-    print(f"Highest Percentage : {higher_percentage:.2f}%")
-
-    # Class Result Section
-    print("\n=== Class Result ===")
-    print(f"Total Student : {total_student}")
-    print(f"Pass Student : {pass_count}")
-    print(f"Fail Student : {fail_count}")
-    print(f"Pass Rate : {total_rate:.2f}%")
-
-    # Subject-wise Average Section
-    print("\n=== Average Subject Rate ===")
-    print(f"Python Avg : {python_rate:.2f}")
-    print(f"DBMS Avg : {dbms_rate:.2f}")
-    print(f"Maths Avg : {maths_rate:.2f}")
-
-    # Subject-wise Topper Section
-    print("\n=== Subject Wise Topper ===")
-    print(f"Python Topper : {python_topper} ({higher_python} Marks)")
-    print(f"DBMS Topper : {dbms_topper} ({higher_dbms} Marks)")
-    print(f"Maths Topper : {maths_topper} ({higher_maths} Marks)")
-
-else:
-    print("\nNo student records found!")
+if __name__ == "__main__":
+    main()
